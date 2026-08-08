@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin | Paramount Logistics</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="no-hero">
+
+<header class="site-header">
+  <nav class="nav">
+    <a href="#" class="brand" style="cursor:default;">
+      <span class="brand-logo-wrap">
+        <img src="images/logo.jpeg" alt="" class="brand-logo" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+        <span class="brand-mark" style="display:none;">W</span>
+      </span>
+      <span class="brand-name">Wushmat FAG Ltd</span>
+    </a>
+    <div class="nav-contact">
+      <a href="tel:+254710958804" class="nav-contact-link" title="Call us">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        <span class="nav-contact-text">+254 710958804</span>
+      </a>
+      <a href="mailto:info@wushmatfagltd.co.ke" class="nav-contact-link" title="Email us">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="m22 6-10 7L2 6"/></svg>
+        <span class="nav-contact-text">info@wushmatfagltd.co.ke</span>
+      </a>
+      <a href="https://wa.me/254728548679" class="nav-contact-link nav-contact-whatsapp" title="Chat on WhatsApp" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.87.5 3.62 1.44 5.15L2 22l5.13-1.53a9.86 9.86 0 0 0 4.9 1.31h.01c5.46 0 9.9-4.45 9.9-9.9C21.94 6.45 17.5 2 12.04 2zm5.79 14.06c-.24.68-1.4 1.32-1.93 1.4-.5.08-1.13.11-1.83-.11-.42-.13-.96-.31-1.65-.6-2.9-1.25-4.79-4.15-4.94-4.34-.14-.19-1.18-1.57-1.18-3 0-1.42.75-2.12 1.02-2.41.26-.29.57-.36.76-.36.19 0 .38 0 .55.01.18.01.41-.07.64.49.24.57.81 1.98.88 2.13.07.14.12.31.02.5-.1.19-.15.3-.29.46-.14.16-.3.36-.43.48-.14.13-.29.28-.13.55.17.28.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.32 1.44.28.14.44.12.6-.07.17-.19.71-.83.9-1.11.19-.28.38-.24.63-.14.26.09 1.65.78 1.93.92.28.14.47.21.53.33.07.12.07.68-.17 1.36z"/></svg>
+      </a>
+    </div>
+    <div style="display:flex; align-items:center; gap:16px;">
+      <span id="admin-user-label" style="font-size:13px; color:rgba(255,255,255,0.75);"></span>
+      <a href="#" id="logout-link" class="nav-cta">Log out</a>
+    </div>
+  </nav>
+</header>
+
+<!-- Sign-in hero band — matches the main site's hero treatment: full-bleed
+     photo, Egyptian-blue overlay, frosted glass card on top. The <img> and
+     overlay live here (outside #admin-gate) so they survive admin.js
+     swapping #admin-gate's innerHTML between "checking access", the login
+     form, and "access denied". admin.js also toggles #admin-hero's display
+     alongside #admin-gate once a staff session is confirmed. -->
+<section class="admin-hero" id="admin-hero">
+  <img src="images/hero.jpeg" alt="" class="admin-hero-bg-img" onerror="this.style.display='none'">
+  <div class="admin-hero-glass">
+    <!-- Shown while checking auth, when logged out (login form), or if the
+         logged-in user isn't staff/admin. Hidden once access is confirmed. -->
+    <div id="admin-gate" class="admin-gate">
+      <h1>Checking access…</h1>
+      <p>Hold on a moment.</p>
+    </div>
+  </div>
+</section>
+
+<main class="admin-wrap" id="admin-main" style="display:none;">
+  <h1>Admin</h1>
+  <p class="admin-sub">Live view of quotes, payments, shipments, and messages.</p>
+
+  <section class="dash-section">
+    <div id="stat-grid" class="stat-grid">
+      <div class="stat-card"><div class="stat-label">Total Quotes</div><div class="stat-value" id="stat-quotes">—</div></div>
+      <div class="stat-card"><div class="stat-label">Pending Review</div><div class="stat-value" id="stat-pending">—</div></div>
+      <div class="stat-card"><div class="stat-label">Revenue Collected</div><div class="stat-value accent" id="stat-revenue">—</div><div class="stat-note">Paid quotes, all time</div></div>
+      <div class="stat-card"><div class="stat-label">Active Shipments</div><div class="stat-value" id="stat-shipments">—</div></div>
+      <div class="stat-card"><div class="stat-label">Delivered</div><div class="stat-value" id="stat-delivered">—</div></div>
+      <div class="stat-card"><div class="stat-label">Unread Messages</div><div class="stat-value" id="stat-messages">—</div></div>
+    </div>
+  </section>
+
+  <section class="dash-section">
+    <h2>Analytics</h2>
+    <div class="chart-grid">
+      <div class="chart-card">
+        <div class="chart-card-title">Quotes received — last 30 days</div>
+        <canvas id="chart-quotes-timeline" height="220"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-card-title">Revenue collected — last 12 weeks</div>
+        <canvas id="chart-revenue-timeline" height="220"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-card-title">Shipments by status</div>
+        <canvas id="chart-shipment-status" height="220"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-card-title">Quotes by freight mode</div>
+        <canvas id="chart-quote-mode" height="220"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section class="dash-section">
+    <h2>Quotes &amp; Payments</h2>
+    <div class="admin-toolbar">
+      <input type="search" id="quote-search" placeholder="Search name, email, route…">
+      <select id="filter-quote-status">
+        <option value="">All statuses</option>
+        <option value="pending">Pending</option>
+        <option value="reviewed">Reviewed</option>
+        <option value="quoted">Quoted</option>
+        <option value="accepted">Accepted</option>
+        <option value="declined">Declined</option>
+        <option value="expired">Expired</option>
+      </select>
+      <select id="filter-payment-status">
+        <option value="">All payment statuses</option>
+        <option value="paid">Paid</option>
+        <option value="pending">Pending</option>
+        <option value="unpaid">Unpaid</option>
+        <option value="failed">Failed</option>
+        <option value="skipped">Skipped</option>
+      </select>
+    </div>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Route</th>
+            <th>Status</th>
+            <th>Payment</th>
+            <th>Tracking #</th>
+            <th>Receipt</th>
+            <th>Submitted</th>
+          </tr>
+        </thead>
+        <tbody id="quotes-tbody">
+          <tr><td colspan="7" class="empty-note">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dash-section">
+    <h2>Shipments &amp; Tracking</h2>
+    <div class="admin-toolbar">
+      <input type="search" id="shipment-search" placeholder="Search tracking #, route…">
+      <select id="filter-shipment-status">
+        <option value="">All statuses</option>
+        <option value="quote_requested">Quote requested</option>
+        <option value="booked">Booked</option>
+        <option value="picked_up">Picked up</option>
+        <option value="in_transit">In transit</option>
+        <option value="customs_clearance">Customs clearance</option>
+        <option value="out_for_delivery">Out for delivery</option>
+        <option value="delivered">Delivered</option>
+        <option value="delayed">Delayed</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
+    </div>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>Tracking #</th>
+            <th>Route</th>
+            <th>Mode</th>
+            <th>Status</th>
+            <th>Carrier</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody id="shipments-tbody">
+          <tr><td colspan="6" class="empty-note">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dash-section">
+    <h2>Contact Messages</h2>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>From</th>
+            <th>Subject / Message</th>
+            <th>Received</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="messages-tbody">
+          <tr><td colspan="5" class="empty-note">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer admin-footer">
+  <a href="#" class="brand" style="cursor:default; color:#fff; flex-direction:column; gap:6px; justify-content:center; margin-bottom:14px;">
+    <img src="images/logo.jpeg" alt="Wushmat Family Allied Generations Ltd" class="brand-logo brand-logo-footer" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
+    <span class="brand-fallback"><span class="brand-mark">W</span> Wushmat FAG Ltd</span>
+  </a>
+  <div class="footer-bottom">© <span id="year"></span> Wushmat Family Allied Generations Ltd. All rights reserved. — Staff Admin</div>
+</footer>
+<script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/supabase-client.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>
