@@ -3,9 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin | Paramount Logistics</title>
+<title>Admin | Wushmat FAG Ltd</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="css/style.css">
+<!-- NEW: additive sidebar + calculator styles, loaded after style.css so nothing in it is overridden -->
+<link rel="stylesheet" href="css/admin-sidebar.css">
 </head>
 <body class="no-hero">
 
@@ -38,17 +40,11 @@
   </nav>
 </header>
 
-<!-- Sign-in hero band — matches the main site's hero treatment: full-bleed
-     photo, Egyptian-blue overlay, frosted glass card on top. The <img> and
-     overlay live here (outside #admin-gate) so they survive admin.js
-     swapping #admin-gate's innerHTML between "checking access", the login
-     form, and "access denied". admin.js also toggles #admin-hero's display
-     alongside #admin-gate once a staff session is confirmed. -->
+<!-- Sign-in hero band — UNCHANGED from original. admin.js still toggles this
+     alongside #admin-gate exactly as before. -->
 <section class="admin-hero" id="admin-hero">
   <img src="images/hero.jpeg" alt="" class="admin-hero-bg-img" onerror="this.style.display='none'">
   <div class="admin-hero-glass">
-    <!-- Shown while checking auth, when logged out (login form), or if the
-         logged-in user isn't staff/admin. Hidden once access is confirmed. -->
     <div id="admin-gate" class="admin-gate">
       <h1>Checking access…</h1>
       <p>Hold on a moment.</p>
@@ -56,141 +52,334 @@
   </div>
 </section>
 
-<main class="admin-wrap" id="admin-main" style="display:none;">
-  <h1>Admin</h1>
-  <p class="admin-sub">Live view of quotes, payments, shipments, and messages.</p>
+<main class="admin-wrap" id="admin-main" style="display:none; padding:0;">
 
-  <section class="dash-section">
-    <div id="stat-grid" class="stat-grid">
-      <div class="stat-card"><div class="stat-label">Total Quotes</div><div class="stat-value" id="stat-quotes">—</div></div>
-      <div class="stat-card"><div class="stat-label">Pending Review</div><div class="stat-value" id="stat-pending">—</div></div>
-      <div class="stat-card"><div class="stat-label">Revenue Collected</div><div class="stat-value accent" id="stat-revenue">—</div><div class="stat-note">Paid quotes, all time</div></div>
-      <div class="stat-card"><div class="stat-label">Active Shipments</div><div class="stat-value" id="stat-shipments">—</div></div>
-      <div class="stat-card"><div class="stat-label">Delivered</div><div class="stat-value" id="stat-delivered">—</div></div>
-      <div class="stat-card"><div class="stat-label">Unread Messages</div><div class="stat-value" id="stat-messages">—</div></div>
-    </div>
-  </section>
+  <div class="admin-shell">
 
-  <section class="dash-section">
-    <h2>Analytics</h2>
-    <div class="chart-grid">
-      <div class="chart-card">
-        <div class="chart-card-title">Quotes received — last 30 days</div>
-        <canvas id="chart-quotes-timeline" height="220"></canvas>
-      </div>
-      <div class="chart-card">
-        <div class="chart-card-title">Revenue collected — last 12 weeks</div>
-        <canvas id="chart-revenue-timeline" height="220"></canvas>
-      </div>
-      <div class="chart-card">
-        <div class="chart-card-title">Shipments by status</div>
-        <canvas id="chart-shipment-status" height="220"></canvas>
-      </div>
-      <div class="chart-card">
-        <div class="chart-card-title">Quotes by freight mode</div>
-        <canvas id="chart-quote-mode" height="220"></canvas>
-      </div>
-    </div>
-  </section>
+    <!-- SIDEBAR -->
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-section">Overview</div>
+      <button class="admin-nav-item is-active" data-page="dashboard">
+        <span class="admin-nav-icon">◎</span> Dashboard
+      </button>
 
-  <section class="dash-section">
-    <h2>Quotes &amp; Payments</h2>
-    <div class="admin-toolbar">
-      <input type="search" id="quote-search" placeholder="Search name, email, route…">
-      <select id="filter-quote-status">
-        <option value="">All statuses</option>
-        <option value="pending">Pending</option>
-        <option value="reviewed">Reviewed</option>
-        <option value="quoted">Quoted</option>
-        <option value="accepted">Accepted</option>
-        <option value="declined">Declined</option>
-        <option value="expired">Expired</option>
-      </select>
-      <select id="filter-payment-status">
-        <option value="">All payment statuses</option>
-        <option value="paid">Paid</option>
-        <option value="pending">Pending</option>
-        <option value="unpaid">Unpaid</option>
-        <option value="failed">Failed</option>
-        <option value="skipped">Skipped</option>
-      </select>
-    </div>
-    <div class="admin-table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>Customer</th>
-            <th>Route</th>
-            <th>Status</th>
-            <th>Payment</th>
-            <th>Tracking #</th>
-            <th>Receipt</th>
-            <th>Submitted</th>
-          </tr>
-        </thead>
-        <tbody id="quotes-tbody">
-          <tr><td colspan="7" class="empty-note">Loading…</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+      <div class="admin-sidebar-section">Logistics</div>
+      <button class="admin-nav-item" data-page="quotes">
+        <span class="admin-nav-icon">✎</span> Quotes &amp; Payments
+      </button>
+      <button class="admin-nav-item" data-page="shipments">
+        <span class="admin-nav-icon">▣</span> Shipments &amp; Tracking
+      </button>
+      <button class="admin-nav-item" data-page="messages">
+        <span class="admin-nav-icon">✉</span> Messages
+        <span class="admin-nav-badge" id="sidebar-msg-badge" style="display:none;">0</span>
+      </button>
 
-  <section class="dash-section">
-    <h2>Shipments &amp; Tracking</h2>
-    <div class="admin-toolbar">
-      <input type="search" id="shipment-search" placeholder="Search tracking #, route…">
-      <select id="filter-shipment-status">
-        <option value="">All statuses</option>
-        <option value="quote_requested">Quote requested</option>
-        <option value="booked">Booked</option>
-        <option value="picked_up">Picked up</option>
-        <option value="in_transit">In transit</option>
-        <option value="customs_clearance">Customs clearance</option>
-        <option value="out_for_delivery">Out for delivery</option>
-        <option value="delivered">Delivered</option>
-        <option value="delayed">Delayed</option>
-        <option value="cancelled">Cancelled</option>
-      </select>
-    </div>
-    <div class="admin-table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>Tracking #</th>
-            <th>Route</th>
-            <th>Mode</th>
-            <th>Status</th>
-            <th>Carrier</th>
-            <th>Updated</th>
-          </tr>
-        </thead>
-        <tbody id="shipments-tbody">
-          <tr><td colspan="6" class="empty-note">Loading…</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+      <div class="admin-sidebar-section">Clearing Calculator</div>
+      <button class="admin-nav-item" data-page="calc-transactions">
+        <span class="admin-nav-icon">$</span> Transactions
+      </button>
+      <button class="admin-nav-item" data-page="calc-pending">
+        <span class="admin-nav-icon">⏳</span> Pending Payments
+        <span class="admin-nav-badge" id="sidebar-pending-badge" style="display:none;">0</span>
+      </button>
+      <button class="admin-nav-item" data-page="calc-analytics">
+        <span class="admin-nav-icon">▲</span> Analytics
+      </button>
+      <button class="admin-nav-item" data-page="calc-export">
+        <span class="admin-nav-icon">⇩</span> Export Data
+      </button>
 
-  <section class="dash-section">
-    <h2>Contact Messages</h2>
-    <div class="admin-table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>From</th>
-            <th>Subject / Message</th>
-            <th>Received</th>
-            <th>Status</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="messages-tbody">
-          <tr><td colspan="5" class="empty-note">Loading…</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+      <div class="admin-sidebar-foot">Wushmat FAG Ltd · Admin v1.2</div>
+    </aside>
+
+    <!-- CONTENT -->
+    <div class="admin-content" id="admin-content">
+
+      <!-- ════════════════ PAGE: DASHBOARD ════════════════ -->
+      <div class="admin-page is-active" id="page-dashboard">
+        <h1>Dashboard</h1>
+        <p class="admin-sub">Live view of quotes, payments, shipments, messages — and the clearing calculator.</p>
+
+        <section class="dash-section">
+          <div id="stat-grid" class="stat-grid">
+            <div class="stat-card"><div class="stat-label">Total Quotes</div><div class="stat-value" id="stat-quotes">—</div></div>
+            <div class="stat-card"><div class="stat-label">Pending Review</div><div class="stat-value" id="stat-pending">—</div></div>
+            <div class="stat-card"><div class="stat-label">Revenue Collected</div><div class="stat-value accent" id="stat-revenue">—</div><div class="stat-note">Paid quotes, all time</div></div>
+            <div class="stat-card"><div class="stat-label">Active Shipments</div><div class="stat-value" id="stat-shipments">—</div></div>
+            <div class="stat-card"><div class="stat-label">Delivered</div><div class="stat-value" id="stat-delivered">—</div></div>
+            <div class="stat-card"><div class="stat-label">Unread Messages</div><div class="stat-value" id="stat-messages">—</div></div>
+          </div>
+        </section>
+
+        <!-- Calculator summary row on the dashboard -->
+        <section class="dash-section">
+          <h2>Clearing Calculator — Snapshot</h2>
+          <p class="admin-sub" style="margin-top:-6px;">Only the KES 200 calculator fee is ever charged — everything else here is the customer's estimated duty, shown for reference.</p>
+          <div class="stat-grid">
+            <div class="stat-card stat-accent-blue"><div class="stat-label">Calculator Submissions</div><div class="stat-value" id="calc-stat-total">—</div></div>
+            <div class="stat-card stat-accent-green"><div class="stat-label">Fee Revenue (KES 200 ea.)</div><div class="stat-value accent" id="calc-stat-fee-revenue">—</div><div class="stat-note">Completed payments only</div></div>
+            <div class="stat-card stat-accent-amber"><div class="stat-label">Pending Payments</div><div class="stat-value" id="calc-stat-pending">—</div></div>
+            <div class="stat-card"><div class="stat-label">Total CIF Value Assessed</div><div class="stat-value" id="calc-stat-cif">—</div></div>
+            <div class="stat-card"><div class="stat-label">Avg. Estimated Duty Total / Calc</div><div class="stat-value" id="calc-stat-avg">—</div><div class="stat-note">Informational — not charged</div></div>
+            <div class="stat-card"><div class="stat-label">Calculations Today</div><div class="stat-value" id="calc-stat-today">—</div></div>
+          </div>
+        </section>
+
+        <section class="dash-section">
+          <h2>Analytics</h2>
+          <div class="chart-grid">
+            <div class="chart-card">
+              <div class="chart-card-title">Quotes received — last 30 days</div>
+              <canvas id="chart-quotes-timeline" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Revenue collected — last 12 weeks</div>
+              <canvas id="chart-revenue-timeline" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Shipments by status</div>
+              <canvas id="chart-shipment-status" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Quotes by freight mode</div>
+              <canvas id="chart-quote-mode" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Calculator submissions — last 30 days</div>
+              <canvas id="chart-calc-timeline" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Calculator submissions by type</div>
+              <canvas id="chart-calc-category" height="220"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <section class="dash-section">
+          <h2>Recent Quotes</h2>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Customer</th><th>Route</th><th>Status</th><th>Payment</th><th>Tracking #</th><th>Receipt</th><th>Submitted</th></tr></thead>
+              <tbody id="quotes-tbody-preview"><tr><td colspan="7" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-dashboard -->
+
+      <!-- ════════════════ PAGE: QUOTES ════════════════ -->
+      <div class="admin-page" id="page-quotes">
+        <h1>Quotes &amp; Payments</h1>
+        <p class="admin-sub">Every freight quote request, its status, and payment record.</p>
+        <section class="dash-section">
+          <div class="admin-toolbar">
+            <input type="search" id="quote-search" placeholder="Search name, email, route…">
+            <select id="filter-quote-status">
+              <option value="">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="quoted">Quoted</option>
+              <option value="accepted">Accepted</option>
+              <option value="declined">Declined</option>
+              <option value="expired">Expired</option>
+            </select>
+            <select id="filter-payment-status">
+              <option value="">All payment statuses</option>
+              <option value="paid">Paid</option>
+              <option value="pending">Pending</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="failed">Failed</option>
+              <option value="skipped">Skipped</option>
+            </select>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr><th>Customer</th><th>Route</th><th>Status</th><th>Payment</th><th>Tracking #</th><th>Receipt</th><th>Submitted</th></tr>
+              </thead>
+              <tbody id="quotes-tbody"><tr><td colspan="7" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-quotes -->
+
+      <!-- ════════════════ PAGE: SHIPMENTS ════════════════ -->
+      <div class="admin-page" id="page-shipments">
+        <h1>Shipments &amp; Tracking</h1>
+        <p class="admin-sub">Track every cargo movement and its current status.</p>
+        <section class="dash-section">
+          <div class="admin-toolbar">
+            <input type="search" id="shipment-search" placeholder="Search tracking #, route…">
+            <select id="filter-shipment-status">
+              <option value="">All statuses</option>
+              <option value="quote_requested">Quote requested</option>
+              <option value="booked">Booked</option>
+              <option value="picked_up">Picked up</option>
+              <option value="in_transit">In transit</option>
+              <option value="customs_clearance">Customs clearance</option>
+              <option value="out_for_delivery">Out for delivery</option>
+              <option value="delivered">Delivered</option>
+              <option value="delayed">Delayed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Tracking #</th><th>Route</th><th>Mode</th><th>Status</th><th>Carrier</th><th>Updated</th></tr></thead>
+              <tbody id="shipments-tbody"><tr><td colspan="6" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-shipments -->
+
+      <!-- ════════════════ PAGE: MESSAGES ════════════════ -->
+      <div class="admin-page" id="page-messages">
+        <h1>Contact Messages</h1>
+        <p class="admin-sub">Enquiries submitted through the website contact form.</p>
+        <section class="dash-section">
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>From</th><th>Subject / Message</th><th>Received</th><th>Status</th><th></th></tr></thead>
+              <tbody id="messages-tbody"><tr><td colspan="5" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-messages -->
+
+      <!-- ════════════════ PAGE: CALCULATOR TRANSACTIONS ════════════════ -->
+      <div class="admin-page" id="page-calc-transactions">
+        <h1>Clearing Calculator — Transactions</h1>
+        <p class="admin-sub">Every calculation submitted, its M-Pesa payment status, and estimated cost breakdown. "Fee Paid" is the only amount actually charged (KES 200) — "Est. Total" is informational.</p>
+
+        <section class="dash-section">
+          <div class="admin-toolbar">
+            <input type="search" id="calc-search" placeholder="Search name, email, receipt, reference…">
+            <select id="calc-filter-status">
+              <option value="">All statuses</option>
+              <option value="completed">Completed</option>
+              <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <select id="calc-filter-type">
+              <option value="">All types</option>
+              <option value="vehicle">Vehicle Import</option>
+              <option value="cargo">General Cargo</option>
+              <option value="hs">HS Code Lookup</option>
+            </select>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Consignee</th><th>Type</th><th>CIF Value</th><th>Est. Total</th><th>Fee Paid</th>
+                  <th>M-Pesa Receipt</th><th>Status</th><th>Submitted</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="calc-tbody"><tr><td colspan="9" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-calc-transactions -->
+
+      <!-- ════════════════ PAGE: CALCULATOR PENDING ════════════════ -->
+      <div class="admin-page" id="page-calc-pending">
+        <h1>Clearing Calculator — Pending Payments</h1>
+        <p class="admin-sub">Calculations where the M-Pesa STK push hasn't been confirmed yet.</p>
+        <section class="dash-section">
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr><th>Consignee</th><th>Email</th><th>Phone</th><th>Type</th><th>CIF Value</th><th>Est. Total</th><th>Checkout ID</th><th>Submitted</th></tr>
+              </thead>
+              <tbody id="calc-pending-tbody"><tr><td colspan="8" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-calc-pending -->
+
+      <!-- ════════════════ PAGE: CALCULATOR ANALYTICS ════════════════ -->
+      <div class="admin-page" id="page-calc-analytics">
+        <h1>Clearing Calculator — Analytics</h1>
+        <p class="admin-sub">Performance and revenue breakdown for the calculator. "Fee revenue" is real money collected; "estimated" figures are the customer-facing duty totals shown for reference only.</p>
+
+        <section class="dash-section">
+          <div class="stat-grid">
+            <div class="stat-card stat-accent-blue"><div class="stat-label">Conversion Rate</div><div class="stat-value" id="calc-a-conv">—</div><div class="stat-note">Completed ÷ total</div></div>
+            <div class="stat-card stat-accent-green"><div class="stat-label">Total Fee Revenue</div><div class="stat-value accent" id="calc-a-fee">—</div></div>
+            <div class="stat-card"><div class="stat-label">Top Type</div><div class="stat-value" id="calc-a-topcat" style="font-size:20px;">—</div></div>
+            <div class="stat-card stat-accent-amber"><div class="stat-label">This Month</div><div class="stat-value" id="calc-a-month">—</div><div class="stat-note">Completed calculations</div></div>
+          </div>
+        </section>
+
+        <section class="dash-section">
+          <h2>Charts</h2>
+          <div class="chart-grid">
+            <div class="chart-card">
+              <div class="chart-card-title">Estimated duty value by type</div>
+              <canvas id="chart-calc-rev-cat" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card-title">Payment status breakdown</div>
+              <canvas id="chart-calc-status" height="220"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <section class="dash-section">
+          <h2>Type Performance</h2>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr><th>Type</th><th>Submissions</th><th>Completed</th><th>Avg CIF Value</th><th>Total Estimated Duty Value</th><th>Calc Fees Collected</th></tr>
+              </thead>
+              <tbody id="calc-category-tbody"><tr><td colspan="6" class="empty-note">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div><!-- /page-calc-analytics -->
+
+      <!-- ════════════════ PAGE: CALCULATOR EXPORT ════════════════ -->
+      <div class="admin-page" id="page-calc-export">
+        <h1>Clearing Calculator — Export Data</h1>
+        <p class="admin-sub">Download calculator submissions as a CSV file.</p>
+
+        <div class="export-bar">
+          <div class="export-field">
+            <label>From date</label>
+            <input type="date" id="calc-export-from">
+          </div>
+          <div class="export-field">
+            <label>To date</label>
+            <input type="date" id="calc-export-to">
+          </div>
+          <div class="export-field">
+            <label>Status</label>
+            <select id="calc-export-status">
+              <option value="">All</option>
+              <option value="completed">Completed only</option>
+              <option value="pending">Pending only</option>
+            </select>
+          </div>
+          <button class="btn btn-dark" id="calc-export-btn" type="button">Download CSV</button>
+        </div>
+        <p class="empty-note" id="calc-export-msg" style="padding:0;"></p>
+      </div><!-- /page-calc-export -->
+
+    </div><!-- /admin-content -->
+  </div><!-- /admin-shell -->
 </main>
+
+<!-- Calculation breakdown modal, shared by Transactions + Pending pages -->
+<div class="calc-modal-overlay" id="calc-modal-overlay">
+  <div class="calc-modal">
+    <div class="calc-modal-head">
+      <h3>Calculation Details</h3>
+      <button class="calc-modal-close" id="calc-modal-close" type="button">✕</button>
+    </div>
+    <div id="calc-modal-body"></div>
+  </div>
+</div>
 
 <footer class="site-footer admin-footer">
   <a href="#" class="brand" style="cursor:default; color:#fff; flex-direction:column; gap:6px; justify-content:center; margin-bottom:14px;">

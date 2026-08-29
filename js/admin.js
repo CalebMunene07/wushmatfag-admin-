@@ -1,33 +1,56 @@
 // ============================================================================
-// admin.html — staff/admin dashboard: analytics, quotes & payments (with PDF
-// receipt download/resend), shipments & tracking numbers, contact messages.
-//
-// Access is gated twice: this file checks profiles.role before rendering
-// anything, AND the database's RLS policies (is_staff() in schema.sql) block
-// non-staff from reading other people's quotes/shipments/messages even if
-// they call the Supabase API directly — so this client-side check is just
-// for a clean UI, not the real security boundary.
-// ============================================================================
-
-// ============================================================================
 // admin/index.html — standalone staff dashboard: analytics, quotes & payments
 // (with PDF receipt download/resend), shipments & tracking numbers, contact
-// messages. Deployed independently from the marketing site (its own folder,
-// can be hosted on its own subdomain/host), so it carries its OWN login form
-// rather than assuming a session from the main site — browser storage
-// (where Supabase keeps the session) doesn't cross origins.
+// messages, PLUS the Clearing & Forwarding Calculator (transactions, pending
+// payments, analytics, CSV export). Deployed independently from the
+// marketing site, carries its OWN login form rather than assuming a session
+// from the main site — browser storage (where Supabase keeps the session)
+// doesn't cross origins.
 //
 // Access is gated twice: this file checks profiles.role before rendering
-// anything, AND the database's RLS policies (is_staff() in schema.sql) block
-// non-staff from reading other people's quotes/shipments/messages even if
-// they call the Supabase API directly — so this client-side check is just
-// for a clean UI, not the real security boundary.
+// anything, AND the database's RLS policies block non-staff from reading
+// other people's quotes/shipments/messages even if they call the Supabase
+// API directly — so this client-side check is just for a clean UI, not the
+// real security boundary.
+//
+// -----------------------------------------------------------------------
+// CALCULATOR SECTION — reads from the REAL `clearing_payments` table (the
+// one clearing-stk-push.ts inserts into and clearing-stk-callback.ts
+// updates). Earlier versions of this file assumed a `clearing_calculations`
+// table with invented columns (cargo_category, total_amount, mpesa_receipt)
+// that never existed — this version uses the actual schema:
+//   calc_type ('vehicle' | 'cargo' | 'hs'), consignee_name, email, phone,
+//   item_description, cif_value, customs_value, import_duty, excise_duty,
+//   vat_amount, idf_amount, rdl_amount, cf_commission, documentation_fee,
+//   handling_or_inspection_fee, calculator_fee, total_payable,
+//   calc_breakdown (jsonb), account_reference, checkout_request_id,
+//   mpesa_receipt_number, status, failure_reason, invoice_id,
+//   created_at, paid_at.
+//
+// IMPORTANT: total_payable is the amount actually charged via M-Pesa
+// (the KES 200 calculator fee) — it is NOT the customer's estimated duty
+// total. The estimated duty/levy total lives in calc_breakdown.estimated_total
+// (and is reconstructable from the itemized columns above it). Every stat
+// and table in this file keeps that distinction explicit rather than
+// treating total_payable as "revenue from clearing," which it isn't.
+// -----------------------------------------------------------------------
 // ============================================================================
 
 let allQuotes = [];
 let allShipments = [];
 let allMessages = [];
 let trackingByQuoteId = {};
+
+// Calculator data
+let allCalcs = [];
+
+// calc_type labels used across the calculator (must match calculator.html / clearing.js)
+const CALC_TYPE_LABELS = {
+  vehicle: "Vehicle Import",
+  cargo: "General Cargo",
+  hs: "HS Code Lookup",
+};
+const CALC_FEE = 200; // KES — the only amount ever actually charged per calculation
 
 document.addEventListener("DOMContentLoaded", async () => {
   // Header has no hamburger/menu in the standalone admin shell (no page nav
@@ -39,6 +62,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     setHeaderHeightVar();
     window.addEventListener("resize", setHeaderHeightVar);
   }
+
+  wireSidebar();
+  wireCalcModal();
 
   await checkAccess();
 });
@@ -90,12 +116,19 @@ async function checkAccess() {
   }
 
   await loadEverything();
+  await loadCalculatorData();
 
   document.getElementById("quote-search").addEventListener("input", renderQuotes);
   document.getElementById("filter-quote-status").addEventListener("change", renderQuotes);
   document.getElementById("filter-payment-status").addEventListener("change", renderQuotes);
   document.getElementById("shipment-search").addEventListener("input", renderShipments);
   document.getElementById("filter-shipment-status").addEventListener("change", renderShipments);
+
+  // Calculator filters + export
+  document.getElementById("calc-search").addEventListener("input", renderCalcTransactions);
+  document.getElementById("calc-filter-status").addEventListener("change", renderCalcTransactions);
+  document.getElementById("calc-filter-type").addEventListener("change", renderCalcTransactions);
+  document.getElementById("calc-export-btn").addEventListener("click", exportCalcCSV);
 }
 
 function renderLoginForm(gate) {
@@ -171,6 +204,7 @@ async function loadEverything() {
   renderStats();
   renderCharts();
   renderQuotes();
+  renderQuotesPreview();
   renderShipments();
   renderMessages();
 }
@@ -188,13 +222,19 @@ function renderStats() {
   document.getElementById("stat-shipments").textContent = activeShipments.length;
   document.getElementById("stat-delivered").textContent = delivered.length;
   document.getElementById("stat-messages").textContent = unread.length;
+
+  const msgBadge = document.getElementById("sidebar-msg-badge");
+  if (msgBadge) {
+    if (unread.length > 0) { msgBadge.textContent = unread.length; msgBadge.style.display = "inline-block"; }
+    else msgBadge.style.display = "none";
+  }
 }
 
 // ----------------------------------------------------------------- Charts --
 let chartInstances = {};
 
 function renderCharts() {
-  if (typeof Chart === "undefined") return; // Chart.js failed to load — skip silently
+  if (typeof Chart === "undefined") return;
 
   Object.values(chartInstances).forEach((c) => c.destroy());
   chartInstances = {};
@@ -210,7 +250,6 @@ function renderCharts() {
     },
   };
 
-  // --- Quotes received, last 30 days -------------------------------------
   const days = [];
   for (let i = 29; i >= 0; i--) {
     const d = new Date();
@@ -234,9 +273,6 @@ function renderCharts() {
     options: { ...baseOptions, scales: { ...baseOptions.scales, x: { ...baseOptions.scales.x, ticks: { ...baseOptions.scales.x.ticks, maxTicksLimit: 8 } } } },
   });
 
-  // --- Revenue collected, last 12 weeks -----------------------------------
-  // Bucketed by the quote's created_at week (a reasonable proxy — this demo
-  // flow doesn't store a separate "paid_at" timestamp).
   const weeks = [];
   for (let i = 11; i >= 0; i--) {
     const d = new Date();
@@ -264,7 +300,6 @@ function renderCharts() {
     },
   });
 
-  // --- Shipments by status --------------------------------------------------
   const statusColors = {
     quote_requested: "#94a3b8", booked: "#378ADD", picked_up: "#378ADD",
     in_transit: "#EF9F27", customs_clearance: "#EF9F27", out_for_delivery: "#EF9F27",
@@ -293,7 +328,6 @@ function renderCharts() {
     document.getElementById("chart-shipment-status").closest(".chart-card").querySelector(".chart-card-title").insertAdjacentHTML("afterend", '<p class="empty-note" style="margin:0;">No shipments yet.</p>');
   }
 
-  // --- Quotes by freight mode ------------------------------------------------
   const modeColors = { sea: "#1034A6", air: "#378ADD", road: "#EF9F27", multimodal: "#d7263d" };
   const modeCounts = {};
   allQuotes.forEach((q) => { modeCounts[q.mode] = (modeCounts[q.mode] || 0) + 1; });
@@ -311,7 +345,6 @@ function renderCharts() {
     options: { ...baseOptions, indexAxis: "y" },
   });
 }
-
 
 function renderQuotes() {
   const tbody = document.getElementById("quotes-tbody");
@@ -389,12 +422,45 @@ function renderQuotes() {
       }
       const q = allQuotes.find((x) => x.id === id);
       if (q) q.status = newStatus;
+      renderStats();
     });
   });
 
   tbody.querySelectorAll("[data-resend]").forEach((btn) => {
     btn.addEventListener("click", () => sendReceipt(btn.dataset.resend, btn));
   });
+}
+
+function renderQuotesPreview() {
+  const tbody = document.getElementById("quotes-tbody-preview");
+  if (!tbody) return;
+
+  const rows = allQuotes.slice(0, 6);
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-note">No quotes yet.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((q) => {
+    const tracking = trackingByQuoteId[q.id];
+    const payLabel = (q.payment_status || "unpaid");
+    return `
+      <tr>
+        <td>
+          <div class="primary">${escapeHtml(q.full_name)}</div>
+          <div class="cell-secondary">${escapeHtml(q.email)}</div>
+        </td>
+        <td>
+          <div class="primary">${escapeHtml(q.origin)} → ${escapeHtml(q.destination)}</div>
+          <div class="cell-secondary">${escapeHtml(q.mode)}</div>
+        </td>
+        <td><span class="pay-badge unpaid">${escapeHtml(q.status)}</span></td>
+        <td><span class="pay-badge ${escapeAttr(payLabel)}">${escapeHtml(payLabel)}</span></td>
+        <td class="mono">${tracking ? escapeHtml(tracking) : "<span class=\"cell-secondary\">—</span>"}</td>
+        <td>${q.receipt_url ? `<a class="btn-xs" href="${escapeAttr(q.receipt_url)}" target="_blank" rel="noopener">PDF</a>` : `<span class="cell-secondary">—</span>`}</td>
+        <td class="cell-secondary">${new Date(q.created_at).toLocaleDateString()}</td>
+      </tr>`;
+  }).join("");
 }
 
 async function sendReceipt(quoteId, btn) {
@@ -406,8 +472,6 @@ async function sendReceipt(quoteId, btn) {
       body: { quote_id: quoteId },
     });
     if (error) throw error;
-    // Refresh just this quote so the "Download PDF" link appears once the
-    // receipt has been (re)generated.
     const { data: fresh } = await supabaseClient.from("quotes").select("*").eq("id", quoteId).single();
     if (fresh) {
       const idx = allQuotes.findIndex((x) => x.id === quoteId);
@@ -469,6 +533,7 @@ function renderShipments() {
       }
       const s = allShipments.find((x) => x.id === id);
       if (s) s.status = newStatus;
+      renderStats();
     });
   });
 }
@@ -518,6 +583,439 @@ function renderMessages() {
       renderStats();
     });
   });
+}
+
+// ============================================================================
+// SIDEBAR NAVIGATION
+// ============================================================================
+function wireSidebar() {
+  const items = document.querySelectorAll(".admin-nav-item[data-page]");
+  items.forEach((item) => {
+    item.addEventListener("click", () => goPage(item.dataset.page));
+  });
+}
+
+function goPage(pageName) {
+  document.querySelectorAll(".admin-page").forEach((p) => p.classList.remove("is-active"));
+  document.querySelectorAll(".admin-nav-item[data-page]").forEach((n) => n.classList.remove("is-active"));
+
+  const page = document.getElementById(`page-${pageName}`);
+  const nav = document.querySelector(`.admin-nav-item[data-page="${pageName}"]`);
+  if (page) page.classList.add("is-active");
+  if (nav) nav.classList.add("is-active");
+
+  if (pageName === "calc-analytics") renderCalcAnalytics();
+  if (pageName === "calc-pending") renderCalcPending();
+  if (pageName === "calc-transactions") renderCalcTransactions();
+
+  document.getElementById("admin-content")?.scrollTo?.({ top: 0 });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ============================================================================
+// CLEARING CALCULATOR DATA + RENDERING
+// Reads clearing_payments — the table clearing-stk-push.ts inserts a
+// 'pending' row into on STK push, and clearing-stk-callback.ts updates to
+// 'completed' (with mpesa_receipt_number) or 'failed' once Safaricom
+// confirms the KES 200 calculator-fee payment.
+// ============================================================================
+
+async function loadCalculatorData() {
+  try {
+    const { data, error } = await supabaseClient
+      .from("clearing_payments")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    allCalcs = data || [];
+  } catch (err) {
+    console.error("Couldn't load clearing_payments:", err.message || err);
+    allCalcs = [];
+  }
+
+  renderCalcDashboardStats();
+  renderCalcTransactions();
+  renderCalcCharts();
+
+  const pendingBadge = document.getElementById("sidebar-pending-badge");
+  const pendingCount = allCalcs.filter((c) => c.status === "pending").length;
+  if (pendingBadge) {
+    if (pendingCount > 0) { pendingBadge.textContent = pendingCount; pendingBadge.style.display = "inline-block"; }
+    else pendingBadge.style.display = "none";
+  }
+}
+
+function calcFmtKES(n) {
+  return "KES " + Number(n || 0).toLocaleString("en-KE", { maximumFractionDigits: 0 });
+}
+function calcFmtKESFull(n) {
+  return "KES " + Number(n || 0).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function calcStatusBadge(status) {
+  const s = status || "pending";
+  return `<span class="pay-badge ${escapeAttr(s)}">${escapeHtml(s)}</span>`;
+}
+// The customer's estimated duty/levy total — informational only, never
+// what was actually charged. Falls back through calc_breakdown in case a
+// row predates the itemized columns being populated directly.
+function calcEstimatedTotal(c) {
+  if (c.calc_breakdown && c.calc_breakdown.estimated_total != null) return Number(c.calc_breakdown.estimated_total);
+  const parts = [c.cif_value, c.import_duty, c.excise_duty, c.vat_amount, c.idf_amount, c.rdl_amount, c.cf_commission, c.documentation_fee, c.handling_or_inspection_fee, c.calculator_fee];
+  if (parts.every((p) => p == null)) return null;
+  return parts.reduce((sum, p) => sum + (parseFloat(p) || 0), 0);
+}
+
+// ---- Dashboard snapshot stat cards ----
+function renderCalcDashboardStats() {
+  const completed = allCalcs.filter((c) => c.status === "completed");
+  const pending = allCalcs.filter((c) => c.status === "pending");
+  const today = allCalcs.filter((c) => new Date(c.created_at).toDateString() === new Date().toDateString());
+
+  // Real revenue: sum of what was actually charged (should equal
+  // completed.length * CALC_FEE, but summing total_payable directly is
+  // the source of truth in case the fee amount ever changes).
+  const feeRevenue = completed.reduce((sum, c) => sum + (parseFloat(c.total_payable) || 0), 0);
+  const totalCIF = completed.reduce((sum, c) => sum + (parseFloat(c.cif_value) || 0), 0);
+  const estimatedTotals = completed.map(calcEstimatedTotal).filter((v) => v != null);
+  const avgEstimated = estimatedTotals.length ? estimatedTotals.reduce((a, b) => a + b, 0) / estimatedTotals.length : 0;
+
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set("calc-stat-total", allCalcs.length);
+  set("calc-stat-fee-revenue", calcFmtKES(feeRevenue));
+  set("calc-stat-pending", pending.length);
+  set("calc-stat-cif", calcFmtKES(totalCIF));
+  set("calc-stat-avg", calcFmtKES(avgEstimated)); // label in HTML: "Avg. Estimated Duty Total / Calc"
+  set("calc-stat-today", today.length);
+}
+
+// ---- Transactions table (with search + filters) ----
+function renderCalcTransactions() {
+  const tbody = document.getElementById("calc-tbody");
+  if (!tbody) return;
+
+  const search = (document.getElementById("calc-search")?.value || "").trim().toLowerCase();
+  const statusFilter = document.getElementById("calc-filter-status")?.value || "";
+  const typeFilter = document.getElementById("calc-filter-type")?.value || "";
+
+  let rows = allCalcs.filter((c) => {
+    if (statusFilter && c.status !== statusFilter) return false;
+    if (typeFilter && c.calc_type !== typeFilter) return false;
+    if (search) {
+      const haystack = `${c.consignee_name || ""} ${c.email || ""} ${c.mpesa_receipt_number || ""} ${c.account_reference || ""}`.toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-note">No calculator submissions match your filters.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((c) => {
+    const estTotal = calcEstimatedTotal(c);
+    return `
+    <tr>
+      <td>
+        <div class="primary">${escapeHtml(c.consignee_name || "—")}</div>
+        <div class="cell-secondary">${escapeHtml(c.email || "")}</div>
+      </td>
+      <td>${escapeHtml(CALC_TYPE_LABELS[c.calc_type] || c.calc_type || "—")}</td>
+      <td class="mono">${c.cif_value != null ? calcFmtKESFull(c.cif_value) : "—"}</td>
+      <td class="mono">${estTotal != null ? calcFmtKESFull(estTotal) : "—"}</td>
+      <td class="mono">${calcFmtKESFull(c.total_payable)}</td>
+      <td class="mono">${escapeHtml(c.mpesa_receipt_number || "—")}</td>
+      <td>${calcStatusBadge(c.status)}</td>
+      <td class="cell-secondary">${new Date(c.created_at).toLocaleString()}</td>
+      <td><div class="row-actions"><button class="calc-view-btn" data-calc-view="${c.id}">View</button></div></td>
+    </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll("[data-calc-view]").forEach((btn) => {
+    btn.addEventListener("click", () => openCalcDetail(btn.dataset.calcView));
+  });
+}
+
+// ---- Pending payments table ----
+function renderCalcPending() {
+  const tbody = document.getElementById("calc-pending-tbody");
+  if (!tbody) return;
+
+  const rows = allCalcs.filter((c) => c.status === "pending");
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-note">No pending calculator payments. All clear.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((c) => {
+    const estTotal = calcEstimatedTotal(c);
+    return `
+    <tr>
+      <td class="primary">${escapeHtml(c.consignee_name || "—")}</td>
+      <td>${escapeHtml(c.email || "—")}</td>
+      <td>${escapeHtml(c.phone || "—")}</td>
+      <td>${escapeHtml(CALC_TYPE_LABELS[c.calc_type] || c.calc_type || "—")}</td>
+      <td class="mono">${c.cif_value != null ? calcFmtKESFull(c.cif_value) : "—"}</td>
+      <td class="mono">${estTotal != null ? calcFmtKESFull(estTotal) : "—"}</td>
+      <td class="mono" style="font-size:11.5px;">${escapeHtml((c.checkout_request_id || "").slice(0, 26))}${(c.checkout_request_id || "").length > 26 ? "…" : ""}</td>
+      <td class="cell-secondary">${new Date(c.created_at).toLocaleString()}</td>
+    </tr>`;
+  }).join("");
+}
+
+// ---- Charts: dashboard mini charts (30-day timeline + type donut) ----
+let calcChartInstances = {};
+
+function renderCalcCharts() {
+  if (typeof Chart === "undefined") return;
+
+  ["calcTimeline", "calcType"].forEach((k) => { if (calcChartInstances[k]) calcChartInstances[k].destroy(); });
+
+  const timelineEl = document.getElementById("chart-calc-timeline");
+  const typeEl = document.getElementById("chart-calc-category"); // canvas id kept as-is in HTML; now renders calc_type
+  if (!timelineEl || !typeEl) return;
+
+  const completed = allCalcs.filter((c) => c.status === "completed");
+
+  const days = [];
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+    days.push(d);
+  }
+  const counts = days.map((day) => {
+    const next = new Date(day); next.setDate(next.getDate() + 1);
+    return completed.filter((c) => { const t = new Date(c.created_at); return t >= day && t < next; }).length;
+  });
+  calcChartInstances.calcTimeline = new Chart(timelineEl, {
+    type: "line",
+    data: {
+      labels: days.map((d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" })),
+      datasets: [{
+        data: counts, borderColor: "#1034A6", backgroundColor: "rgba(16,52,166,0.08)",
+        fill: true, tension: 0.35, pointRadius: 2,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: "rgba(17,17,17,0.55)", font: { size: 10 }, maxTicksLimit: 8 } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: "rgba(17,17,17,0.55)", font: { size: 11 } }, grid: { color: "rgba(17,17,17,0.06)" } },
+      },
+    },
+  });
+
+  const typeCount = {};
+  allCalcs.forEach((c) => { const k = c.calc_type || "other"; typeCount[k] = (typeCount[k] || 0) + 1; });
+  const typeKeys = Object.keys(typeCount);
+  const colors = ["#1034A6", "#d7263d", "#22c55e", "#EF9F27"];
+  calcChartInstances.calcType = new Chart(typeEl, {
+    type: "doughnut",
+    data: {
+      labels: typeKeys.map((k) => CALC_TYPE_LABELS[k] || k),
+      datasets: [{ data: typeKeys.map((k) => typeCount[k]), backgroundColor: colors, borderWidth: 2, borderColor: "#fff" }],
+    },
+    options: {
+      responsive: true, cutout: "62%",
+      plugins: { legend: { position: "bottom", labels: { font: { size: 10 }, boxWidth: 10, padding: 10 } } },
+    },
+  });
+}
+
+// ---- Analytics page: stat cards + charts + type performance table ----
+let calcAnalyticsCharts = {};
+
+function renderCalcAnalytics() {
+  const rows = allCalcs;
+  const completed = rows.filter((c) => c.status === "completed");
+  const now = new Date();
+  const thisMonth = completed.filter((c) => {
+    const d = new Date(c.created_at);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  });
+  const conv = rows.length ? ((completed.length / rows.length) * 100).toFixed(1) + "%" : "0%";
+  const feeRevenue = completed.reduce((sum, c) => sum + (parseFloat(c.total_payable) || 0), 0);
+
+  const typeCount = {};
+  rows.forEach((c) => { const k = c.calc_type || "other"; typeCount[k] = (typeCount[k] || 0) + 1; });
+  const topType = Object.entries(typeCount).sort((a, b) => b[1] - a[1])[0];
+
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set("calc-a-conv", conv);
+  set("calc-a-fee", calcFmtKES(feeRevenue));
+  set("calc-a-topcat", topType ? (CALC_TYPE_LABELS[topType[0]] || topType[0]) : "—");
+  set("calc-a-month", thisMonth.length);
+
+  if (typeof Chart === "undefined") return;
+  ["revType", "status"].forEach((k) => { if (calcAnalyticsCharts[k]) calcAnalyticsCharts[k].destroy(); });
+
+  const revTypeEl = document.getElementById("chart-calc-rev-cat"); // canvas id kept as-is; renders by calc_type now
+  const statusEl = document.getElementById("chart-calc-status");
+
+  if (revTypeEl) {
+    // "Revenue" here is the estimated duty/levy total the customer saw —
+    // useful for gauging shipment value by type, kept clearly separate
+    // from the KES 200 fee actually collected (shown in the stat card
+    // above and in the fee column of the category table below).
+    const typeEst = {};
+    completed.forEach((c) => {
+      const k = c.calc_type || "other";
+      const est = calcEstimatedTotal(c) || 0;
+      typeEst[k] = (typeEst[k] || 0) + est;
+    });
+    const tk = Object.keys(typeEst);
+    const colors = ["#1034A6", "#d7263d", "#22c55e", "#EF9F27"];
+    calcAnalyticsCharts.revType = new Chart(revTypeEl, {
+      type: "bar",
+      data: { labels: tk.map((k) => CALC_TYPE_LABELS[k] || k), datasets: [{ data: tk.map((k) => typeEst[k]), backgroundColor: colors, borderRadius: 5 }] },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => calcFmtKES(ctx.parsed.y) } } },
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: (v) => `${v / 1000}k` } } },
+      },
+    });
+  }
+
+  if (statusEl) {
+    const statCount = { completed: 0, pending: 0, failed: 0, cancelled: 0 };
+    rows.forEach((c) => { if (statCount[c.status] !== undefined) statCount[c.status]++; });
+    calcAnalyticsCharts.status = new Chart(statusEl, {
+      type: "pie",
+      data: {
+        labels: ["Completed", "Pending", "Failed", "Cancelled"],
+        datasets: [{ data: [statCount.completed, statCount.pending, statCount.failed, statCount.cancelled], backgroundColor: ["#22c55e", "#EF9F27", "#d7263d", "#94a3b8"], borderWidth: 2, borderColor: "#fff" }],
+      },
+      options: { responsive: true, plugins: { legend: { position: "bottom", labels: { font: { size: 10 }, boxWidth: 10 } } } },
+    });
+  }
+
+  // Type performance table (canvas/table ids kept from the original
+  // "category" naming in the HTML — content is now calc_type-based)
+  const tbody = document.getElementById("calc-category-tbody");
+  if (tbody) {
+    const types = Object.keys(CALC_TYPE_LABELS);
+    const html = types.map((t) => {
+      const typeRows = rows.filter((r) => r.calc_type === t);
+      if (!typeRows.length) return "";
+      const typeCompleted = typeRows.filter((r) => r.status === "completed");
+      const avgCIF = typeCompleted.length
+        ? typeCompleted.reduce((s, r) => s + (parseFloat(r.cif_value) || 0), 0) / typeCompleted.length
+        : 0;
+      const totalEstimated = typeCompleted.reduce((s, r) => s + (calcEstimatedTotal(r) || 0), 0);
+      const calcFees = typeCompleted.reduce((s, r) => s + (parseFloat(r.total_payable) || 0), 0);
+      return `<tr>
+        <td class="primary">${escapeHtml(CALC_TYPE_LABELS[t])}</td>
+        <td>${typeRows.length}</td>
+        <td>${typeCompleted.length}</td>
+        <td class="mono">${calcFmtKES(avgCIF)}</td>
+        <td class="mono">${calcFmtKES(totalEstimated)}</td>
+        <td class="mono">${calcFmtKES(calcFees)}</td>
+      </tr>`;
+    }).join("");
+    tbody.innerHTML = html || `<tr><td colspan="6" class="empty-note">No calculator data yet.</td></tr>`;
+  }
+}
+
+// ---- Detail modal (used by Transactions + Pending pages) ----
+function wireCalcModal() {
+  const overlay = document.getElementById("calc-modal-overlay");
+  const closeBtn = document.getElementById("calc-modal-close");
+  if (!overlay || !closeBtn) return;
+  closeBtn.addEventListener("click", () => overlay.classList.remove("is-open"));
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.remove("is-open"); });
+}
+
+// Renders the breakdown directly from the stored itemized columns — no
+// recomputation of duty/excise/VAT here. If a column is null (e.g. an
+// older row, or a type that doesn't use it — customs_value only applies
+// to vehicle calcs), its line is simply omitted rather than guessed at.
+function openCalcDetail(id) {
+  const c = allCalcs.find((x) => String(x.id) === String(id));
+  if (!c) return;
+
+  const estTotal = calcEstimatedTotal(c);
+
+  const breakdownRows = [
+    ["CIF Value", c.cif_value],
+    ["Customs Value (after depreciation)", c.customs_value],
+    ["Import Duty", c.import_duty],
+    ["Excise Duty", c.excise_duty],
+    ["VAT", c.vat_amount],
+    ["IDF", c.idf_amount],
+    ["Railways Levy (RDL)", c.rdl_amount],
+    ["C&F Commission", c.cf_commission],
+    ["Documentation Fee", c.documentation_fee],
+    ["Handling / Inspection Fee", c.handling_or_inspection_fee],
+  ].filter(([, v]) => v != null);
+
+  const breakdownHtml = breakdownRows.length
+    ? `<table class="calc-mini-table">
+         <thead><tr><th>Item</th><th>Amount</th></tr></thead>
+         <tbody>
+           ${breakdownRows.map(([label, v]) => `<tr><td>${escapeHtml(label)}</td><td>${calcFmtKESFull(v)}</td></tr>`).join("")}
+           ${estTotal != null ? `<tr class="calc-total-row"><td>ESTIMATED TOTAL (not charged)</td><td>${calcFmtKESFull(estTotal)}</td></tr>` : ""}
+         </tbody>
+       </table>`
+    : `<p class="empty-note">No itemized breakdown stored for this submission.</p>`;
+
+  document.getElementById("calc-modal-body").innerHTML = `
+    <div class="calc-detail-grid">
+      <div class="calc-detail-item"><div class="calc-detail-label">Consignee</div><div class="calc-detail-val">${escapeHtml(c.consignee_name || "—")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Status</div><div class="calc-detail-val">${calcStatusBadge(c.status)}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Email</div><div class="calc-detail-val">${escapeHtml(c.email || "—")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Phone</div><div class="calc-detail-val">${escapeHtml(c.phone || "—")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Type</div><div class="calc-detail-val">${escapeHtml(CALC_TYPE_LABELS[c.calc_type] || c.calc_type || "—")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Submitted</div><div class="calc-detail-val">${new Date(c.created_at).toLocaleString()}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Account Reference</div><div class="calc-detail-val">${escapeHtml(c.account_reference || "—")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">M-Pesa Receipt</div><div class="calc-detail-val">${escapeHtml(c.mpesa_receipt_number || "Not yet paid")}</div></div>
+      <div class="calc-detail-item"><div class="calc-detail-label">Calculator Fee Charged</div><div class="calc-detail-val">${calcFmtKESFull(c.total_payable)}${c.paid_at ? ` · paid ${new Date(c.paid_at).toLocaleString()}` : ""}</div></div>
+      ${c.failure_reason ? `<div class="calc-detail-item"><div class="calc-detail-label">Failure Reason</div><div class="calc-detail-val">${escapeHtml(c.failure_reason)}</div></div>` : ""}
+      ${c.item_description ? `<div class="calc-detail-item full"><div class="calc-detail-label">Item</div><div class="calc-detail-val">${escapeHtml(c.item_description)}</div></div>` : ""}
+      <div class="calc-detail-item full">
+        <div class="calc-detail-label" style="margin-bottom:8px;">Estimated Duty &amp; Levy Breakdown <span class="cell-secondary">(informational — only ${calcFmtKESFull(c.total_payable)} was actually charged)</span></div>
+        ${breakdownHtml}
+      </div>
+    </div>`;
+
+  document.getElementById("calc-modal-overlay").classList.add("is-open");
+}
+
+// ---- CSV export ----
+async function exportCalcCSV() {
+  const from = document.getElementById("calc-export-from").value;
+  const to = document.getElementById("calc-export-to").value;
+  const status = document.getElementById("calc-export-status").value;
+  const msgEl = document.getElementById("calc-export-msg");
+
+  let query = supabaseClient.from("clearing_payments").select("*").order("created_at", { ascending: false });
+  if (status) query = query.eq("status", status);
+  if (from) query = query.gte("created_at", `${from}T00:00:00`);
+  if (to) query = query.lte("created_at", `${to}T23:59:59`);
+
+  const { data, error } = await query;
+  if (error) { msgEl.textContent = "Export failed: " + error.message; return; }
+  if (!data || !data.length) { msgEl.textContent = "No records found for the selected filters."; return; }
+
+  const cols = [
+    "id", "created_at", "consignee_name", "email", "phone", "calc_type",
+    "cif_value", "import_duty", "excise_duty", "vat_amount", "idf_amount",
+    "rdl_amount", "cf_commission", "documentation_fee", "handling_or_inspection_fee",
+    "total_payable", "mpesa_receipt_number", "status", "account_reference",
+    "checkout_request_id", "paid_at",
+  ];
+  const csv = [
+    cols.join(","),
+    ...data.map((r) => cols.map((c) => `"${String(r[c] ?? "").replace(/"/g, '""')}"`).join(",")),
+  ].join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `wushmat-clearing-calculator-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  msgEl.textContent = `Exported ${data.length} record${data.length !== 1 ? "s" : ""}.`;
 }
 
 // ---------------------------------------------------------------- Utils --
